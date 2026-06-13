@@ -1,0 +1,27 @@
+# Configuration: System size sweep for finite-size scaling
+model:
+  name: ComplexRBM
+  alpha: 4
+  use_visible_bias: true
+
+hamiltonian:
+  name: TFIM
+  J: 1.0
+  hz: 0.0
+  boundary_conditions: periodic
+
+sweep:
+  parameter: hx
+  values: [0.2, 0.4, 0.6, 0.8, 0.9, 0.95, 1.0, 1.05, 1.1, 1.2, 1.4, 1.6, 1.8, 2.0]
+  system_sizes: [6, 8, 10, 12]
+
+training:
+  optimizer: sr
+  learning_rate: 0.01
+  diag_shift: 0.01
+  num_samples: 2048
+  num_iterations: 500
+  num_chains: 16
+
+seed: 42
+output_dir: results/raw/phase_transition_sweep

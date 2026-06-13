@@ -1,0 +1,20 @@
+name: nqs-vmc
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - numpy>=1.24
+  - scipy>=1.10
+  - matplotlib>=3.7
+  - pandas>=2.0
+  - pytest>=7.0
+  - pyyaml>=6.0
+  - tqdm>=4.65
+  - jupyter>=1.0
+  - pip
+  - pip:
+      - jax[cpu]>=0.4.20
+      - netket>=3.12
+      - flax>=0.7
+      - optax>=0.1.7

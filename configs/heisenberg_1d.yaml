@@ -1,0 +1,28 @@
+# Configuration: Heisenberg 1D with Complex RBM
+model:
+  name: ComplexRBM
+  alpha: 4
+  use_visible_bias: true
+
+hamiltonian:
+  name: Heisenberg
+  num_sites: 12
+  Jx: 1.0
+  Jy: 1.0
+  Jz: 1.0
+  boundary_conditions: periodic
+
+training:
+  optimizer: sr
+  learning_rate: 0.01
+  diag_shift: 0.01
+  num_samples: 2048
+  num_iterations: 600
+  num_chains: 16
+
+sampling:
+  method: metropolis_exchange
+  num_sweeps: 10
+
+seed: 42
+output_dir: results/raw/heisenberg_rbm

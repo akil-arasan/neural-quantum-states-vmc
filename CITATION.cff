@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Neural Quantum States for the Transverse-Field Ising Model"
+type: software
+authors:
+  - family-names: "Vinayagam, AkilArasan"
+version: 0.1.0
+date-released: 2026-01-01
+url: "https://github.com/<username>/neural-quantum-states-vmc"
+license: MIT
+keywords:
+  - neural quantum states
+  - variational monte carlo
+  - transverse-field ising model
+  - quantum many-body physics
+  - stochastic reconfiguration
+  - JAX
+  - NetKet

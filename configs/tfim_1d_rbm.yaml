@@ -1,0 +1,28 @@
+# Configuration: TFIM 1D with Complex RBM
+model:
+  name: ComplexRBM
+  alpha: 4  # hidden-to-visible ratio
+  use_visible_bias: true
+
+hamiltonian:
+  name: TFIM
+  num_sites: 12
+  J: 1.0
+  hx: 1.0
+  hz: 0.0
+  boundary_conditions: periodic
+
+training:
+  optimizer: sr  # stochastic reconfiguration
+  learning_rate: 0.01
+  diag_shift: 0.01
+  num_samples: 1024
+  num_iterations: 500
+  num_chains: 16
+
+sampling:
+  method: metropolis_local
+  num_sweeps: 10
+
+seed: 42
+output_dir: results/raw/tfim_rbm
