@@ -1,8 +1,7 @@
 # Configuration: TFIM 1D with MLP Wavefunction
 model:
   name: MLPWavefunction
-  hidden_dims: [64, 64]
-  activation: gelu
+  hidden_dims: [32, 32]
 
 hamiltonian:
   name: TFIM
@@ -14,10 +13,10 @@ hamiltonian:
 
 training:
   optimizer: sr
-  learning_rate: 0.005
+  learning_rate: 0.01
   diag_shift: 0.01
   num_samples: 2048
-  num_iterations: 800
+  num_iterations: 500
   num_chains: 16
 
 sampling:

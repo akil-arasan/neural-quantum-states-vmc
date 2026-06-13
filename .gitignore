@@ -39,3 +39,14 @@ htmlcov/
 
 # Distribution
 *.whl
+
+# LaTeX temporary files
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.blg
+*.bbl
+*.synctex.gz

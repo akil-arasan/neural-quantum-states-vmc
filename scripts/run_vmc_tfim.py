@@ -36,7 +36,7 @@ def main():
     else:
         config = {
             "model": {"name": "ComplexRBM", "alpha": 4, "use_visible_bias": True},
-            "hamiltonian": {"num_sites": 12, "J": 1.0, "hx": 1.0, "hz": 0.0},
+            "hamiltonian": {"name": "TFIM", "num_sites": 12, "J": 1.0, "hx": 1.0, "hz": 0.0},
             "training": {
                 "optimizer": "sr",
                 "learning_rate": 0.01,

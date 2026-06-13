@@ -1,51 +1,93 @@
-"""Variational Monte Carlo training for TFIM with NetKet.
+"""Variational Monte Carlo training with NetKet.
 
 Provides:
-- build_vmc: Construct VMC driver from config dict.
+- build_vmc: Construct VMC driver from config (supports TFIM, Heisenberg, etc.).
 - run_vmc: Execute training loop with logging to CSV.
 """
 
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import netket as nk
 
-from src.hamiltonians.tfim import TransverseFieldIsing
 from src.models.rbm import ComplexRBM
+from src.models.mlp_wavefunction import MLPWavefunction
 
 
-def build_vmc(config: dict) -> tuple:
-    """Build VMC driver and Hamiltonian from configuration.
+def _build_model(model_cfg: dict):
+    """Instantiate NQS model from configuration."""
+    name = model_cfg.get("name", "ComplexRBM")
+
+    if name == "ComplexRBM":
+        return ComplexRBM(
+            alpha=model_cfg.get("alpha", 4),
+            use_visible_bias=model_cfg.get("use_visible_bias", True),
+        )
+    elif name == "MLPWavefunction":
+        hidden_dims = tuple(model_cfg.get("hidden_dims", [32, 32]))
+        return MLPWavefunction(hidden_dims=hidden_dims)
+    else:
+        raise ValueError(f"Unknown model: {name}. Available: ComplexRBM, MLPWavefunction")
+
+
+def _build_hamiltonian(ham_cfg: dict):
+    """Instantiate Hamiltonian from configuration."""
+    name = ham_cfg.get("name", "TFIM")
+
+    if name == "TFIM":
+        from src.hamiltonians.tfim import TransverseFieldIsing
+        return TransverseFieldIsing(
+            num_sites=ham_cfg["num_sites"],
+            J=ham_cfg.get("J", 1.0),
+            hx=ham_cfg.get("hx", 1.0),
+            hz=ham_cfg.get("hz", 0.0),
+        )
+    elif name == "Heisenberg":
+        from src.hamiltonians.heisenberg import HeisenbergChain
+        return HeisenbergChain(
+            num_sites=ham_cfg["num_sites"],
+            J=ham_cfg.get("J", 1.0),
+            Delta=ham_cfg.get("Delta", 1.0),
+        )
+    else:
+        raise ValueError(f"Unknown hamiltonian: {name}. Available: TFIM, Heisenberg")
+
+
+def build_vmc(config: dict, hamiltonian=None) -> tuple:
+    """Build VMC driver from configuration.
+
+    Args:
+        config: Configuration dict with 'model', 'hamiltonian', 'training' keys.
+        hamiltonian: Optional pre-built Hamiltonian object. If None, built from config.
 
     Returns:
-        (driver, hamiltonian, variational_state)
+        (driver, hamiltonian)
     """
-    ham_cfg = config["hamiltonian"]
     model_cfg = config["model"]
     train_cfg = config["training"]
     seed = config.get("seed", 42)
 
-    # Hamiltonian (NetKet interface)
-    hamiltonian = TransverseFieldIsing(
-        num_sites=ham_cfg["num_sites"],
-        J=ham_cfg["J"],
-        hx=ham_cfg["hx"],
-        hz=ham_cfg.get("hz", 0.0),
-    )
+    # Hamiltonian
+    if hamiltonian is None:
+        hamiltonian = _build_hamiltonian(config["hamiltonian"])
 
     # Model
-    model = ComplexRBM(
-        alpha=model_cfg.get("alpha", 4),
-        use_visible_bias=model_cfg.get("use_visible_bias", True),
-    )
+    model = _build_model(model_cfg)
 
-    # Sampler
-    sampler = nk.sampler.MetropolisLocal(
-        hamiltonian.hilbert,
-        n_chains=train_cfg.get("num_chains", 16),
-    )
+    # Sampler — use MetropolisExchange for Heisenberg (conserves total Sz)
+    ham_name = config.get("hamiltonian", {}).get("name", "TFIM")
+    if ham_name == "Heisenberg":
+        graph = nk.graph.Chain(length=hamiltonian.num_sites, pbc=True)
+        sampler = nk.sampler.MetropolisExchange(
+            hamiltonian.hilbert, graph=graph, n_chains=train_cfg.get("num_chains", 16)
+        )
+    else:
+        sampler = nk.sampler.MetropolisLocal(
+            hamiltonian.hilbert, n_chains=train_cfg.get("num_chains", 16)
+        )
 
     # Variational state
     vstate = nk.vqs.MCState(
@@ -57,7 +99,7 @@ def build_vmc(config: dict) -> tuple:
 
     # Optimizer with Stochastic Reconfiguration
     optimizer = nk.optimizer.Sgd(learning_rate=train_cfg.get("learning_rate", 0.01))
-    sr = nk.optimizer.SR(diag_shift=train_cfg.get("diag_shift", 0.01))
+    sr = nk.optimizer.SR(diag_shift=train_cfg.get("diag_shift", 0.01), holomorphic=True)
 
     # VMC driver
     driver = nk.VMC(
@@ -67,15 +109,17 @@ def build_vmc(config: dict) -> tuple:
         variational_state=vstate,
     )
 
-    return driver, hamiltonian, vstate
+    return driver, hamiltonian
 
 
-def run_vmc(config: dict, output_path: str = None) -> pd.DataFrame:
+def run_vmc(config: dict, hamiltonian=None, output_path: str = None, verbose: bool = True) -> pd.DataFrame:
     """Run VMC optimization and return training log as DataFrame.
 
     Args:
         config: Full configuration dict.
+        hamiltonian: Optional pre-built Hamiltonian object.
         output_path: If provided, save CSV to this path.
+        verbose: Print progress during training.
 
     Returns:
         DataFrame with columns: iteration, energy_mean, energy_error,
@@ -84,49 +128,43 @@ def run_vmc(config: dict, output_path: str = None) -> pd.DataFrame:
     train_cfg = config["training"]
     num_iterations = train_cfg.get("num_iterations", 500)
 
-    driver, hamiltonian, vstate = build_vmc(config)
+    warnings.filterwarnings("ignore", category=UserWarning, message=".*[Hh]olomorphic.*")
 
-    # Training loop with manual logging for fine-grained control
-    records = []
+    driver, hamiltonian = build_vmc(config, hamiltonian=hamiltonian)
+
+    log = nk.logging.RuntimeLog()
     t_start = time.time()
 
-    for step in range(num_iterations):
-        t_step = time.time()
-        # One VMC step
-        log = driver.advance()
+    if verbose:
+        driver.run(n_iter=num_iterations, out=log)
+    else:
+        driver.run(n_iter=num_iterations, out=log, show_progress=False)
 
-        # Extract stats
-        energy_stats = vstate.expect(hamiltonian.operator)
-        e_mean = energy_stats.mean.real
-        e_err = energy_stats.error_of_mean.real if hasattr(energy_stats, 'error_of_mean') else 0.0
-        e_var = energy_stats.variance.real
+    total_time = time.time() - t_start
 
-        # Acceptance rate
-        try:
-            acc = float(vstate.sampler_state.acceptance)
-        except (AttributeError, TypeError):
-            acc = np.nan
+    data = log.data
+    energy_mean = np.array(data["Energy"]["Mean"]).real
+    energy_var = np.array(data["Energy"]["Variance"]).real
+    energy_err = np.array(data["Energy"]["Sigma"]).real
+    acceptance = np.array(data["acceptance"]["value"])
 
-        elapsed = time.time() - t_start
+    n_steps = len(energy_mean)
+    runtime = np.linspace(0, total_time, n_steps)
 
-        records.append({
-            "iteration": step,
-            "energy_mean": float(e_mean),
-            "energy_error": float(e_err),
-            "variance": float(e_var),
-            "acceptance_rate": float(acc),
-            "runtime_seconds": elapsed,
-        })
-
-        if step % 50 == 0 or step == num_iterations - 1:
-            print(f"  step {step:4d}  E={e_mean:.6f} ± {e_err:.6f}  var={e_var:.4f}  t={elapsed:.1f}s")
-
-    df = pd.DataFrame(records)
+    df = pd.DataFrame({
+        "iteration": np.arange(n_steps),
+        "energy_mean": energy_mean,
+        "energy_error": energy_err,
+        "variance": energy_var,
+        "acceptance_rate": acceptance,
+        "runtime_seconds": runtime,
+    })
 
     if output_path:
         path = Path(output_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(path, index=False)
-        print(f"  Log saved to {path}")
+        if verbose:
+            print(f"\n  Log saved to {path}")
 
     return df

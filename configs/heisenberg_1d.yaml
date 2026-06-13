@@ -1,4 +1,4 @@
-# Configuration: Heisenberg 1D with Complex RBM
+# Configuration: 1D Heisenberg Antiferromagnet with Complex RBM
 model:
   name: ComplexRBM
   alpha: 4
@@ -7,10 +7,8 @@ model:
 hamiltonian:
   name: Heisenberg
   num_sites: 12
-  Jx: 1.0
-  Jy: 1.0
-  Jz: 1.0
-  boundary_conditions: periodic
+  J: 1.0
+  Delta: 1.0  # isotropic (XXX model)
 
 training:
   optimizer: sr
@@ -19,10 +17,6 @@ training:
   num_samples: 2048
   num_iterations: 600
   num_chains: 16
-
-sampling:
-  method: metropolis_exchange
-  num_sweeps: 10
 
 seed: 42
 output_dir: results/raw/heisenberg_rbm

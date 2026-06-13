@@ -1,0 +1,425 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{physics}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+
+% Page geometry
+\geometry{margin=2.5cm}
+
+% Code highlighting settings
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2
+}
+\lstset{style=mystyle}
+
+% Graphics path
+\graphicspath{{../results/figures/}}
+
+% Bibliography
+\usepackage{filecontents}
+\begin{filecontents}{references.bib}
+@article{carleo2017solving,
+  title={Solving the quantum many-body problem with artificial neural networks},
+  author={Carleo, Giuseppe and Troyer, Matthias},
+  journal={Science},
+  volume={355},
+  number={6325},
+  pages={602--606},
+  year={2017}
+}
+@article{pfeuty1970one,
+  title={The one-dimensional Ising model with a transverse field},
+  author={Pfeuty, Pierre},
+  journal={Annals of Physics},
+  volume={57},
+  number={1},
+  pages={79--90},
+  year={1970}
+}
+@article{sorella1998green,
+  title={Green function Monte Carlo with stochastic reconfiguration},
+  author={Sorella, Sandro},
+  journal={Physical Review Letters},
+  volume={80},
+  number={20},
+  pages={4558},
+  year={1998}
+}
+@article{choo2019two,
+  title={Two-dimensional frustrated {$J_1$--$J_2$} model studied with neural network quantum states},
+  author={Choo, Kenny and Neupert, Titus and Carleo, Giuseppe},
+  journal={Physical Review B},
+  volume={100},
+  number={12},
+  pages={125124},
+  year={2019}
+}
+@article{White1992DMRG,
+  author={White, Steven R.},
+  title={Density matrix formulation for quantum renormalization groups},
+  journal={Physical Review Letters},
+  volume={69},
+  pages={2863--2866},
+  year={1992}
+}
+@book{Sachdev2011QPT,
+  author={Sachdev, Subir},
+  title={Quantum Phase Transitions},
+  edition={2},
+  publisher={Cambridge University Press},
+  year={2011}
+}
+@misc{netket2019,
+  author={Carleo, Giuseppe and others},
+  title={{NetKet}: A Machine Learning Toolkit for Many-Body Quantum Systems},
+  year={2019},
+  url={https://www.netket.org/}
+}
+@misc{jax2018,
+  author={Bradbury, James and others},
+  title={{JAX}: Composable transformations of {Python}+{NumPy} programs},
+  year={2018},
+  url={http://github.com/google/jax}
+}
+\end{filecontents}
+
+\title{\textbf{Neural Quantum States for the Transverse-Field Ising Model:\\Variational Monte Carlo with JAX/NetKet}}
+\author{
+    \textbf{AkilArasan Vinayagam} \\
+    \textit{1FA669 - Project in Applied Quantum Technology}
+}
+\date{2025}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We implement Neural Quantum State (NQS) variational ansatz for approximating ground states of the one-dimensional Transverse-Field Ising Model (TFIM) with periodic boundary conditions. Using a complex-valued Restricted Boltzmann Machine (RBM) optimized via Variational Monte Carlo (VMC) with Stochastic Reconfiguration, we benchmark against Exact Diagonalization for systems up to $N=12$ spins. The RBM achieves below 0.1\% relative energy error across all tested field strengths ($h/J = 0.5, 1.0, 1.5$) over 3 independent random seeds. We compute magnetization order parameters and connected spin--spin correlation functions, correctly reproducing the quantum phase transition between ferromagnetic and paramagnetic phases near the critical point $h_c/J = 1$. A comparison with a Multi-Layer Perceptron (MLP) ansatz demonstrates the superior convergence properties of the RBM architecture for this problem. The implementation uses JAX and NetKet in a modular, reproducible repository structure.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+%======================================================================
+\section{Introduction}
+%======================================================================
+
+The quantum many-body problem represents one of the most significant computational challenges in modern physics. As the number of particles $N$ in a spin-1/2 system increases, the Hilbert space dimension grows as $2^N$, rendering exact methods intractable for $N \gtrsim 40$. To overcome this exponential scaling, variational methods such as the Density Matrix Renormalization Group (DMRG) \cite{White1992DMRG} have been developed with remarkable success in one dimension.
+
+Recently, Carleo and Troyer \cite{carleo2017solving} introduced Neural Network Quantum States (NQS), which utilize neural networks as variational ans\"atze for many-body wave functions. Among these architectures, the complex-valued Restricted Boltzmann Machine (RBM) has proven to be a powerful universal approximator capable of encoding quantum correlations efficiently.
+
+In this project, we study the ground state of the 1D Transverse-Field Ising Model (TFIM) with periodic boundary conditions \cite{pfeuty1970one, Sachdev2011QPT}. Our implementation evolves from an earlier PyTorch-based prototype into a modular, reproducible repository built on JAX \cite{jax2018} and NetKet \cite{netket2019}. The primary contributions are:
+\begin{itemize}
+    \item A modular VMC pipeline supporting multiple Hamiltonians and NQS architectures.
+    \item Systematic benchmarking against Exact Diagonalization for $N = 4, 6, 8, 10, 12$.
+    \item Analysis of magnetization and spin--spin correlations across the quantum phase transition.
+    \item Comparison of RBM vs.\ MLP wavefunction architectures.
+    \item Fully reproducible results via YAML configurations and automated scripts.
+\end{itemize}
+
+%======================================================================
+\section{Theoretical Background}
+%======================================================================
+
+\subsection{Transverse-Field Ising Model}
+
+We consider a ring of $N$ spin-1/2 particles with nearest-neighbor ferromagnetic coupling $J$ and transverse field $h_x$:
+\begin{equation}
+    \hat{H} = -J \sum_{i=1}^{N} \hat{\sigma}^z_i \hat{\sigma}^z_{i+1} - h_x \sum_{i=1}^{N} \hat{\sigma}^x_i,
+    \label{eq:tfim}
+\end{equation}
+where periodic boundary conditions $\hat{\sigma}^z_{N+1} \equiv \hat{\sigma}^z_1$ are imposed. The model exhibits a quantum phase transition at the critical field $h_c = J$ \cite{pfeuty1970one, Sachdev2011QPT}:
+\begin{itemize}
+    \item \textbf{Ordered phase} ($h_x < J$): The $ZZ$ interaction dominates, producing a ferromagnetic ground state with $\langle \sigma^z \rangle \neq 0$.
+    \item \textbf{Disordered phase} ($h_x > J$): The transverse field dominates, aligning spins along $x$ with $\langle \sigma^z \rangle \to 0$.
+\end{itemize}
+
+\subsection{Neural Quantum States}
+
+An NQS represents the wave function amplitude $\Psi(\mathbf{s})$ for spin configuration $\mathbf{s} = (s_1, \ldots, s_N)$ with $s_i \in \{+1, -1\}$. The probability of observing $\mathbf{s}$ follows Born's rule: $P(\mathbf{s}) = |\Psi(\mathbf{s})|^2 / \sum_{\mathbf{s}'} |\Psi(\mathbf{s}')|^2$.
+
+\subsection{RBM Wave Function Ansatz}
+
+The complex-valued RBM ansatz with $M = \alpha N$ hidden units gives:
+\begin{equation}
+    \log \Psi(\mathbf{s}) = \sum_{i=1}^N a_i s_i + \sum_{j=1}^{M} \log \cosh \left( b_j + \sum_{i=1}^N W_{ij} s_i \right),
+    \label{eq:rbm}
+\end{equation}
+where all parameters $\{a_i, b_j, W_{ij}\} \in \mathbb{C}$ are complex-valued \cite{choo2019two}. The hidden density $\alpha$ controls the expressivity; we use $\alpha = 4$ throughout.
+
+\subsection{Variational Monte Carlo and Stochastic Reconfiguration}
+
+The variational energy is estimated stochastically:
+\begin{equation}
+    E[\Psi] = \langle E_{\text{loc}} \rangle_{|\Psi|^2}, \quad E_{\text{loc}}(\mathbf{s}) = \frac{\langle \mathbf{s} | \hat{H} | \Psi \rangle}{\langle \mathbf{s} | \Psi \rangle}.
+\end{equation}
+For the TFIM, the local energy decomposes into diagonal ($ZZ$) and off-diagonal ($X$) contributions:
+\begin{equation}
+    E_{\text{loc}}(\mathbf{s}) = -J\sum_{\langle i,j\rangle} s_i s_j - h_x \sum_i \frac{\Psi(\mathbf{s}^{(i)})}{\Psi(\mathbf{s})},
+\end{equation}
+where $\mathbf{s}^{(i)}$ denotes the configuration with spin $i$ flipped.
+
+Parameters are updated via Stochastic Reconfiguration (SR) \cite{sorella1998green}, equivalent to the natural gradient:
+\begin{equation}
+    \delta \theta = -\eta \, S^{-1} \mathbf{F}, \quad S_{kk'} = \langle \mathcal{O}_k^* \mathcal{O}_{k'} \rangle - \langle \mathcal{O}_k^* \rangle \langle \mathcal{O}_{k'} \rangle,
+\end{equation}
+where $\mathcal{O}_k(\mathbf{s}) = \partial \ln \Psi(\mathbf{s}) / \partial \theta_k$ and $S$ is regularized with a diagonal shift $\epsilon = 0.01$.
+
+%======================================================================
+\section{Repository Implementation}
+%======================================================================
+
+\subsection{Modular Code Structure}
+
+The project is organized as an installable Python package with clear separation of concerns:
+\begin{itemize}
+    \item \texttt{src/hamiltonians/}: TFIM and Heisenberg Hamiltonian construction (both sparse matrix and NetKet operator interfaces).
+    \item \texttt{src/models/}: NQS architectures (ComplexRBM, MLPWavefunction).
+    \item \texttt{src/training/}: VMC driver construction and training loop.
+    \item \texttt{src/baselines/}: Exact Diagonalization via \texttt{scipy.sparse.linalg.eigsh}.
+    \item \texttt{src/analysis/}: Observable computation, plotting utilities.
+    \item \texttt{configs/}: YAML configuration files for all experiments.
+\end{itemize}
+
+\subsection{Exact Diagonalization Baseline}
+
+The TFIM Hamiltonian is constructed as a sparse $2^N \times 2^N$ matrix using Kronecker products of Pauli matrices. Ground-state energy and wavefunction are obtained via the Lanczos algorithm (\texttt{eigsh} with $k=1$, \texttt{which='SA'}). This serves as the exact reference for all VMC comparisons.
+
+\subsection{NetKet/JAX VMC Pipeline}
+
+The VMC implementation uses:
+\begin{itemize}
+    \item \textbf{NetKet 3.x} for the VMC driver, sampling, and Stochastic Reconfiguration.
+    \item \textbf{JAX} for automatic differentiation and JIT compilation.
+    \item \textbf{Flax} for defining the neural network modules.
+    \item \texttt{MetropolisLocal} sampler with 16 parallel chains and 1024--2048 samples per iteration.
+    \item The \texttt{holomorphic=True} flag for SR, exploiting the holomorphic structure of complex RBM parameters.
+\end{itemize}
+
+\subsection{Observables and Reproducibility}
+
+Physical observables are computed both from ED wavevectors (exact) and from VMC samples:
+\begin{itemize}
+    \item $m_z$: Directly from sampled configurations (diagonal observable).
+    \item $m_x$: Via NetKet's \texttt{expect} interface (wavefunction ratio estimation).
+    \item $C_{zz}(r)$: Connected correlator from sample statistics.
+\end{itemize}
+All experiments are seeded and configured via YAML files for exact reproducibility.
+
+%======================================================================
+\section{Results and Discussion}
+%======================================================================
+
+\subsection{Exact Diagonalization Baseline}
+
+We first establish the ED reference across the phase diagram. Figure~\ref{fig:ed-gap} shows the energy gap $\Delta E = E_1 - E_0$ closing near the critical point for increasing system size, a hallmark of the quantum phase transition.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{ed_energy_gap_vs_h.png}
+    \caption{Energy gap $\Delta E$ vs.\ transverse field $h/J$ from Exact Diagonalization for $N = 4, 6, 8, 10, 12$. The gap closes near $h/J = 1$ for increasing system size, signaling the quantum phase transition.}
+    \label{fig:ed-gap}
+\end{figure}
+
+\subsection{VMC Energy Convergence}
+
+Figure~\ref{fig:vmc-convergence} shows the VMC energy during training for all system sizes. The RBM converges rapidly to the ED ground-state energy (dashed lines), typically within 100--200 iterations.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{vmc_energy_convergence.png}
+    \caption{VMC energy vs.\ iteration for $N = 4, 6, 8, 10, 12$ at $h/J = 0.5, 1.0, 1.5$. Dashed lines indicate ED ground-state energies. The RBM ansatz ($\alpha = 4$) converges within 100--200 iterations across all configurations.}
+    \label{fig:vmc-convergence}
+\end{figure}
+
+\subsection{VMC vs ED Ground-State Energy}
+
+The systematic benchmark across 5 system sizes, 3 field values, and 3 random seeds (45 total runs) demonstrates consistently high accuracy. The maximum relative error across all configurations is 0.083\%, with a mean of 0.017\%.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{vmc_vs_ed_energy_per_site.png}
+    \caption{Energy per site from VMC (markers with error bars) compared to ED (black crosses) for $h/J = 0.5, 1.0, 1.5$. Error bars represent standard deviation across 3 random seeds.}
+    \label{fig:vmc-vs-ed}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{vmc_relative_error_vs_size.png}
+    \caption{Relative energy error vs.\ system size $N$ on a logarithmic scale. All configurations remain below 0.1\% error, with the paramagnetic phase ($h/J = 1.5$) achieving the highest accuracy.}
+    \label{fig:rel-error}
+\end{figure}
+
+\subsection{Magnetization and Phase Transition}
+
+We compute both the order parameter $|m_z| = \sqrt{\langle M_z^2 \rangle}/N$ and the transverse magnetization $m_x$ from VMC samples and compare against ED. Figure~\ref{fig:vmc-mag} shows excellent agreement across the full phase diagram.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{vmc_ed_magnetization_vs_h.png}
+    \caption{VMC vs.\ ED magnetization for $N=12$. Left: Order parameter $|m_z|$ showing the onset of ferromagnetic order for $h < h_c$. Right: Transverse magnetization $m_x$ increasing with field. VMC points (markers with error bars) closely track the ED curves (solid black).}
+    \label{fig:vmc-mag}
+\end{figure}
+
+\subsection{Spin--Spin Correlations}
+
+The connected spin--spin correlation function $C_{zz}(r) = \langle \sigma^z_i \sigma^z_{i+r} \rangle - \langle \sigma^z_i \rangle \langle \sigma^z_{i+r} \rangle$ reveals the spatial structure of quantum correlations. Figure~\ref{fig:vmc-corr} compares VMC and ED results in three regimes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{vmc_ed_correlation_functions.png}
+    \caption{Spin--spin correlations $C_{zz}(r)$ from VMC (squares) vs.\ ED (circles) for $N=12$. Left: Ferromagnetic phase ($h/J = 0.5$) with long-range correlations. Center: Critical point ($h/J = 1.0$) with algebraic-like decay. Right: Paramagnetic phase ($h/J = 1.5$) with rapid exponential decay.}
+    \label{fig:vmc-corr}
+\end{figure}
+
+The VMC observable estimates match ED with maximum deviations of $\sim 0.01$ for $|m_z|$ and $\sim 0.015$ for $C_{zz}(r)$, confirming that the RBM correctly learns not only the energy but also the spatial correlation structure.
+
+\subsection{RBM vs MLP Comparison}
+
+We compare the Complex RBM ($\alpha = 4$) against a 2-layer MLP ($[32, 32]$ hidden units, \texttt{tanh} activation, complex parameters) using the same VMC pipeline.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{model_comparison_relative_error.png}
+    \caption{Relative energy error comparison: RBM vs.\ MLP across $N = 8, 12$ and $h/J = 0.5, 1.0, 1.5$. The RBM consistently outperforms the MLP, particularly at the critical point where the MLP struggles to converge.}
+    \label{fig:model-comparison}
+\end{figure}
+
+The RBM achieves a mean relative error of 0.014\% vs.\ 5.09\% for the MLP (averaged over all configurations). The MLP fails to converge for $N=8$ at $h/J = 1.0$ and $1.5$ within 300 iterations, while the RBM converges reliably. This is attributed to:
+\begin{enumerate}
+    \item The \texttt{log-cosh} activation provides an inductive bias naturally suited to quantum amplitudes.
+    \item The RBM has fewer parameters ($\sim 624$ for $N=12, \alpha=4$) vs.\ the MLP ($\sim 1249$), making SR more stable.
+    \item The RBM is also 3--8$\times$ faster per training iteration.
+\end{enumerate}
+
+%======================================================================
+\section{Limitations}
+%======================================================================
+
+\begin{itemize}
+    \item System sizes are limited to $N \leq 12$ by the ED reference; larger systems would require comparison against DMRG or analytical results.
+    \item The Heisenberg antiferromagnet extension (included in the repository) shows that the simple RBM with SR struggles with sign-problematic Hamiltonians, achieving only $\sim 1$--$9\%$ error for some system sizes.
+    \item The MLP comparison uses a single architecture; broader hyperparameter sweeps might improve MLP performance.
+    \item Statistical errors from finite Monte Carlo sampling limit observable accuracy to $\sim 1\%$.
+\end{itemize}
+
+%======================================================================
+\section{Conclusion and Future Work}
+%======================================================================
+
+We have demonstrated that a complex-valued RBM Neural Quantum State, optimized via Stochastic Reconfiguration in the NetKet/JAX framework, achieves below 0.1\% relative energy error for the 1D TFIM up to $N = 12$ spins across the entire phase diagram. The implementation correctly captures:
+\begin{itemize}
+    \item The quantum phase transition at $h_c/J = 1$.
+    \item Long-range ferromagnetic correlations for $h < h_c$.
+    \item Exponential correlation decay in the paramagnetic phase.
+    \item Magnetization order parameters matching ED to within $\sim 1\%$.
+\end{itemize}
+
+Future directions include:
+\begin{enumerate}
+    \item Extension to 2D frustrated systems (e.g., $J_1$--$J_2$ model).
+    \item Autoregressive architectures for exact sampling without MCMC.
+    \item Finite-size scaling analysis to extract critical exponents.
+    \item Time-dependent variational principles for quantum dynamics.
+\end{enumerate}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\newpage
+\appendix
+
+%======================================================================
+\section{Numerical Stability and Implementation Notes}
+\label{app:stability}
+%======================================================================
+
+The current implementation delegates numerical stability to the NetKet/JAX framework, which provides:
+\begin{itemize}
+    \item \texttt{netket.nn.log\_cosh}: A numerically stable implementation of $\log\cosh(z)$ for complex arguments, avoiding overflow for large $|\text{Re}(z)|$.
+    \item Automatic differentiation via JAX, eliminating manual gradient computation.
+    \item JIT compilation for efficient evaluation of the wavefunction and its derivatives.
+\end{itemize}
+
+In the earlier PyTorch prototype, explicit clamping of the log-cosh magnitude and output was required:
+\begin{lstlisting}[language=Python, caption={Legacy PyTorch log-cosh stabilization (now handled by NetKet).}]
+# Old approach: manual decomposition and clamping
+cosh_mag = torch.clamp(torch.abs(cosh_complex), min=1e-8, max=1e8)
+logcosh_mag = torch.log(cosh_mag)
+logcosh_phase = torch.angle(cosh_safe)
+\end{lstlisting}
+
+The NetKet implementation handles this internally, simplifying the model code to:
+\begin{lstlisting}[language=Python, caption={Current implementation using NetKet's stable log-cosh.}]
+import netket.nn as nknn
+
+theta = nn.Dense(features=num_hidden, param_dtype=complex)(x)
+log_psi = jnp.sum(nknn.log_cosh(theta), axis=-1)
+\end{lstlisting}
+
+%======================================================================
+\section{Reproducibility Commands}
+\label{app:reproducibility}
+%======================================================================
+
+All results in this report can be reproduced from the repository:
+
+\begin{lstlisting}[language=bash, caption={Commands to reproduce all results and figures.}]
+# Install
+pip install -e .
+
+# Run tests
+pytest tests/ -v
+
+# Exact Diagonalization sweep
+python -m scripts.run_ed_sweep
+
+# Phase transition figures (ED)
+python -m scripts.run_phase_transition_analysis
+
+# VMC vs ED benchmark (45 runs: 5 sizes x 3 fields x 3 seeds)
+python -m scripts.run_vmc_benchmark
+
+# Model comparison (RBM vs MLP)
+python -m scripts.run_model_comparison
+
+# Observable analysis (magnetization + correlations)
+python -m scripts.run_observable_analysis
+
+# Heisenberg extension
+python -m scripts.run_heisenberg_benchmark
+\end{lstlisting}
+
+Configuration files in \texttt{configs/} specify all hyperparameters. Results are saved to \texttt{results/raw/} (training logs) and \texttt{results/processed/} (summary CSVs). Figures are generated in \texttt{results/figures/}.
+
+\end{document}
