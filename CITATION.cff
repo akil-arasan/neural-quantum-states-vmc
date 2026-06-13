@@ -6,7 +6,7 @@ authors:
   - family-names: "Vinayagam, AkilArasan"
 version: 0.1.0
 date-released: 2026-01-01
-url: "https://github.com/<username>/neural-quantum-states-vmc"
+url: "https://github.com/akil-arasan/neural-quantum-states-vmc"
 license: MIT
 keywords:
   - neural quantum states
